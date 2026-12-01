@@ -12,6 +12,8 @@ pub async fn transfer(pool: &PgPool, t: &NewTransfer) -> Result<Transfer, Transf
             SELECT id, currency, allow_negative 
             FROM accounts
             WHERE id IN ($1, $2)
+            ORDER BY id
+            FOR UPDATE
         "#,
         t.from(),
         t.to()

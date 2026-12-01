@@ -204,3 +204,63 @@ async fn can_send_entire_balance_but_not_a_penny_more(pool: PgPool) {
     send(&pool, alice, bob, 1_000).await.unwrap();
     assert_eq!(balance(&pool, alice).await, 0);
 }
+
+#[sqlx::test]
+async fn concurrent_transfers_cannot_overdraw(pool: PgPool) {
+    let gbp = settlement(&pool, "GBP").await;
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+    send(&pool, gbp, alice, 1_000).await.unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let pool = pool.clone();
+        tasks.spawn(async move { send(&pool, alice, bob, 1_000).await });
+    }
+
+    let mut succeeded = 0;
+    while let Some(joined) = tasks.join_next().await {
+        match joined.unwrap() {
+            Ok(_) => succeeded += 1,
+            Err(e) => assert!(
+                matches!(e, TransferError::InsufficientFunds),
+                "unexpected error: {e}"
+            ),
+        }
+    }
+
+    assert_eq!(succeeded, 1);
+    assert_eq!(balance(&pool, alice).await, 0)
+}
+
+#[sqlx::test]
+async fn concurrent_transfers_cannot_deadlock(pool: PgPool) {
+    let gbp = settlement(&pool, "GBP").await;
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+    send(&pool, gbp, alice, 1_000).await.unwrap();
+    send(&pool, gbp, bob, 1_000).await.unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for i in 0..20 {
+        let pool = pool.clone();
+        let (from, to) = if i % 2 == 0 {
+            (alice, bob)
+        } else {
+            (bob, alice)
+        };
+        tasks.spawn(async move { send(&pool, from, to, 10).await });
+    }
+
+    let mut succeeded = 0;
+    while let Some(joined) = tasks.join_next().await {
+        match joined.unwrap() {
+            Ok(_) => succeeded += 1,
+            Err(e) => panic!("transfer failed: {e}"),
+        }
+    }
+
+    assert_eq!(succeeded, 20);
+    assert_eq!(balance(&pool, alice).await, 1_000);
+    assert_eq!(balance(&pool, bob).await, 1_000);
+}

@@ -1,0 +1,45 @@
+@base = http://127.0.0.1:8080
+
+### Create Alice
+# @name alice
+POST {{base}}/accounts
+Content-Type: application/json
+
+{"name": "Alice"}
+
+### Create Bob
+# @name bob
+POST {{base}}/accounts
+Content-Type: application/json
+
+{"name": "Bob"}
+
+### Fund Alice from GBP settlement (id 1)
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": 1, "to_account_id": {{alice.response.body.id}}, "amount": 10000, "idempotency_key": "{{$guid}}"}
+
+### Alice pays Bob: send this TWICE. The second must return the same transaction_id, and move no money
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": {{alice.response.body.id}}, "to_account_id": {{bob.response.body.id}}, "amount": 2500, "idempotency_key": "manual-retry-1"}
+
+### Same key, different amount: 422 key reused
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": {{alice.response.body.id}}, "to_account_id": {{bob.response.body.id}}, "amount": 9999, "idempotency_key": "manual-retry-1"}
+
+### Overdraft: 422 insufficient funds (send twice: same 422 both times)
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": {{alice.response.body.id}}, "to_account_id": {{bob.response.body.id}}, "amount": 1000000, "idempotency_key": "manual-overdraft-1"}
+
+### Balances
+GET {{base}}/accounts/{{alice.response.body.id}}/balance
+
+###
+GET {{base}}/accounts/{{bob.response.body.id}}/balance

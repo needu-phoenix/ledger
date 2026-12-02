@@ -25,6 +25,15 @@ pub enum TransferError {
 
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
+
+    #[error("key is empty or too long")]
+    InvalidIdempotencyKey,
+
+    #[error("key is not unique for this transaction")]
+    KeyReused,
+
+    #[error("server error: {0}")]
+    Internal(&'static str),
 }
 
 impl IntoResponse for TransferError {
@@ -44,6 +53,16 @@ impl IntoResponse for TransferError {
             }
             TransferError::Database(e) => {
                 error!(error = %e, "transfer database error");
+                error::json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
+            }
+            TransferError::InvalidIdempotencyKey => {
+                error::json_error(StatusCode::BAD_REQUEST, self.to_string())
+            }
+            TransferError::KeyReused => {
+                error::json_error(StatusCode::UNPROCESSABLE_ENTITY, self.to_string())
+            }
+            TransferError::Internal(e) => {
+                error!(error = %e, "transfer server error");
                 error::json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
             }
         }

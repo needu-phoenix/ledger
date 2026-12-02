@@ -1,15 +1,17 @@
 use super::error::TransferError;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+pub struct IdempotencyKey(String);
 pub struct Money(i64);
+
 pub struct NewTransfer {
     from: i64,
     to: i64,
     amount: Money,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Transfer {
     pub transaction_id: i64,
     pub from_account_id: i64,
@@ -17,6 +19,20 @@ pub struct Transfer {
     pub amount: i64,
     pub currency: String,
     pub created_at: DateTime<Utc>,
+}
+
+impl IdempotencyKey {
+    pub fn parse(s: &str) -> Result<Self, TransferError> {
+        if s.is_empty() || s.chars().count() > 255 {
+            return Err(TransferError::InvalidIdempotencyKey);
+        }
+
+        Ok(IdempotencyKey(s.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Money {

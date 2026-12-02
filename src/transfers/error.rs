@@ -26,10 +26,10 @@ pub enum TransferError {
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 
-    #[error("key is empty or too long")]
+    #[error("idempotency key must 1 to 255 characters long")]
     InvalidIdempotencyKey,
 
-    #[error("key is not unique for this transaction")]
+    #[error("idempotency key was already used with a different request")]
     KeyReused,
 
     #[error("server error: {0}")]

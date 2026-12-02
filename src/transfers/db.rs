@@ -4,8 +4,6 @@ use super::{
     error::TransferError,
     model::{NewTransfer, Transfer},
 };
-
-use serde_json::json;
 use sqlx::PgPool;
 
 pub async fn transfer(
@@ -15,10 +13,10 @@ pub async fn transfer(
 ) -> Result<Transfer, TransferError> {
     let mut tx = pool.begin().await?;
 
-    let request = json!({
-        "from": &t.from(),
-        "to": &t.to(),
-        "amount": &t.amount()
+    let request = serde_json::json!({
+        "from": t.from(),
+        "to": t.to(),
+        "amount": t.amount()
     });
 
     let idempotency_key = sqlx::query_scalar!(
@@ -127,7 +125,7 @@ pub async fn transfer(
         .execute(&mut *tx)
         .await?;
 
-        let body = json!({
+        let body = serde_json::json!({
             "error": TransferError::InsufficientFunds.to_string()
         });
 
@@ -174,14 +172,31 @@ pub async fn transfer(
     .execute(&mut *tx)
     .await?;
 
-    tx.commit().await?;
-
-    Ok(Transfer {
+    let transfer = Transfer {
         transaction_id: transaction.id,
         from_account_id: t.from(),
         to_account_id: t.to(),
         amount: t.amount(),
         currency: sender.currency.clone(),
         created_at: transaction.created_at,
-    })
+    };
+
+    let body = serde_json::to_value(&transfer)
+        .map_err(|_| TransferError::Internal("transfer could not be stored"))?;
+
+    sqlx::query!(
+        r#"
+            UPDATE idempotency_keys
+            SET response_status = 201, response_body = $2
+            WHERE key = $1
+        "#,
+        k,
+        body
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(transfer)
 }

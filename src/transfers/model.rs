@@ -11,7 +11,7 @@ pub struct NewTransfer {
     amount: Money,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Transfer {
     pub transaction_id: i64,
     pub from_account_id: i64,

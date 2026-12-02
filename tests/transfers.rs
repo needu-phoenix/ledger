@@ -1,12 +1,15 @@
-use ledger::accounts::{
-    self,
-    error::AccountError,
-    model::{AccountName, Currency},
-};
 use ledger::transfers::{
     self,
     error::TransferError,
     model::{NewTransfer, Transfer},
+};
+use ledger::{
+    accounts::{
+        self,
+        error::AccountError,
+        model::{AccountName, Currency},
+    },
+    transfers::model::IdempotencyKey,
 };
 use sqlx::PgPool;
 
@@ -31,9 +34,21 @@ async fn new_account(pool: &PgPool, name: &str, currency: &str) -> i64 {
         .id
 }
 
-async fn send(pool: &PgPool, from: i64, to: i64, amount: i64) -> Result<Transfer, TransferError> {
+async fn send_with_key(
+    pool: &PgPool,
+    from: i64,
+    to: i64,
+    amount: i64,
+    key: &str,
+) -> Result<Transfer, TransferError> {
     let t = NewTransfer::new(from, to, amount).unwrap();
-    transfers::db::transfer(pool, &t).await
+    let key = IdempotencyKey::parse(key).unwrap();
+    transfers::db::transfer(pool, &t, &key).await
+}
+
+async fn send(pool: &PgPool, from: i64, to: i64, amount: i64) -> Result<Transfer, TransferError> {
+    let key = uuid::Uuid::new_v4().to_string();
+    send_with_key(pool, from, to, amount, &key).await
 }
 
 async fn balance(pool: &PgPool, id: i64) -> i64 {
@@ -46,6 +61,32 @@ async fn count_total_transactions(pool: &PgPool) -> i64 {
             SELECT COUNT(*) as "count!"
             FROM transactions
         "#
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn count_keys(pool: &PgPool) -> i64 {
+    sqlx::query_scalar!(
+        r#"
+            SELECT COUNT(*) AS "count!"
+            FROM idempotency_keys
+        "#
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn hits(pool: &PgPool, key: &str) -> i32 {
+    sqlx::query_scalar!(
+        r#"
+            SELECT hits
+            FROM idempotency_keys
+            WHERE key = $1
+        "#,
+        key
     )
     .fetch_one(pool)
     .await
@@ -86,6 +127,20 @@ async fn ledger_balance(pool: &PgPool) -> i64 {
             SELECT COALESCE(SUM(amount), 0)::BIGINT AS "total!"
             FROM entries
         "#,
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn count_rejected_transfers(pool: &PgPool, key: &str) -> i64 {
+    sqlx::query_scalar!(
+        r#"
+            SELECT COUNT(*) AS "count!"
+            FROM rejected_transfers
+            WHERE idempotency_key = $1
+        "#,
+        key
     )
     .fetch_one(pool)
     .await
@@ -263,4 +318,100 @@ async fn concurrent_transfers_cannot_deadlock(pool: PgPool) {
     assert_eq!(succeeded, 20);
     assert_eq!(balance(&pool, alice).await, 1_000);
     assert_eq!(balance(&pool, bob).await, 1_000);
+}
+
+#[sqlx::test]
+async fn retry_does_not_move_money_twice(pool: PgPool) {
+    let gbp = settlement(&pool, "GBP").await;
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+    send(&pool, gbp, alice, 10_000).await.unwrap();
+
+    let first = send_with_key(&pool, alice, bob, 2_500, "k1").await.unwrap();
+    let retry = send_with_key(&pool, alice, bob, 2_500, "k1").await.unwrap();
+
+    assert_eq!(first.transaction_id, retry.transaction_id);
+    assert_eq!(balance(&pool, alice).await, 7_500);
+    assert_eq!(balance(&pool, bob).await, 2_500);
+    assert_eq!(hits(&pool, "k1").await, 1);
+}
+
+#[sqlx::test]
+async fn same_key_different_request_is_rejected(pool: PgPool) {
+    let gbp = settlement(&pool, "GBP").await;
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+    send(&pool, gbp, alice, 10_000).await.unwrap();
+
+    send_with_key(&pool, alice, bob, 2_500, "k1").await.unwrap();
+    let retry = send_with_key(&pool, alice, bob, 9_000, "k1").await;
+
+    assert!(matches!(retry, Err(TransferError::KeyReused)));
+    assert_eq!(balance(&pool, alice).await, 7_500);
+    assert_eq!(balance(&pool, bob).await, 2_500);
+}
+
+#[sqlx::test]
+async fn retried_rejection_stays_rejected(pool: PgPool) {
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+
+    let first = send_with_key(&pool, alice, bob, 2_500, "k1").await;
+    let retry = send_with_key(&pool, alice, bob, 2_500, "k1").await;
+
+    assert!(matches!(first, Err(TransferError::InsufficientFunds)));
+    assert!(
+        matches!(retry, Err(TransferError::InsufficientFunds)),
+        "retry returned {retry:?}"
+    );
+    assert_eq!(balance(&pool, alice).await, 0);
+    assert_eq!(balance(&pool, bob).await, 0);
+    assert_eq!(count_rejected_transfers(&pool, "k1").await, 1);
+
+    let gbp = settlement(&pool, "GBP").await;
+    send(&pool, gbp, alice, 10_000).await.unwrap();
+    let first = send_with_key(&pool, alice, bob, 2_500, "k1").await;
+    assert!(matches!(first, Err(TransferError::InsufficientFunds)));
+
+    send_with_key(&pool, alice, bob, 2_500, "k2").await.unwrap();
+    assert_eq!(balance(&pool, alice).await, 7_500);
+    assert_eq!(balance(&pool, bob).await, 2_500);
+}
+
+#[sqlx::test]
+async fn failed_attempt_does_not_keep_the_key(pool: PgPool) {
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let first = send_with_key(&pool, alice, 999, 2_500, "k1").await;
+
+    assert_eq!(balance(&pool, alice).await, 0);
+    assert!(matches!(first, Err(TransferError::AccountNotFound)));
+    assert_eq!(count_keys(&pool).await, 0)
+}
+
+#[sqlx::test]
+async fn identical_concurrent_requests_move_money_once(pool: PgPool) {
+    let gbp = settlement(&pool, "GBP").await;
+    let alice = new_account(&pool, "Alice", "GBP").await;
+    let bob = new_account(&pool, "Bob", "GBP").await;
+    send(&pool, gbp, alice, 10_000).await.unwrap();
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let pool = pool.clone();
+        tasks.spawn(async move { send_with_key(&pool, alice, bob, 2_500, "k1").await });
+    }
+
+    let mut succeeded = 0;
+    while let Some(joined) = tasks.join_next().await {
+        match joined.unwrap() {
+            Ok(_) => succeeded += 1,
+            Err(e) => panic!("transfer failed: {e}"),
+        }
+    }
+
+    assert_eq!(succeeded, 20);
+    assert_eq!(balance(&pool, alice).await, 7_500);
+    assert_eq!(balance(&pool, bob).await, 2_500);
+    assert_eq!(hits(&pool, "k1").await, 19);
+    assert_eq!(count_total_transactions(&pool).await, 2);
 }

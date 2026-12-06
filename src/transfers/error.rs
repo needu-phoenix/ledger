@@ -26,7 +26,7 @@ pub enum TransferError {
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 
-    #[error("idempotency key must 1 to 255 characters long")]
+    #[error("idempotency key must be 1 to 255 characters long")]
     InvalidIdempotencyKey,
 
     #[error("idempotency key was already used with a different request")]
@@ -34,6 +34,15 @@ pub enum TransferError {
 
     #[error("server error: {0}")]
     Internal(&'static str),
+
+    #[error("a reversal transaction cannot be reversed")]
+    CannotReverseReversal,
+
+    #[error("transaction has been reversed")]
+    AlreadyReversed,
+
+    #[error("transaction not found")]
+    TransactionNotFound,
 }
 
 impl IntoResponse for TransferError {
@@ -64,6 +73,15 @@ impl IntoResponse for TransferError {
             TransferError::Internal(e) => {
                 error!(error = %e, "transfer server error");
                 error::json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
+            }
+            TransferError::AlreadyReversed => {
+                error::json_error(StatusCode::CONFLICT, self.to_string())
+            }
+            TransferError::CannotReverseReversal => {
+                error::json_error(StatusCode::UNPROCESSABLE_ENTITY, self.to_string())
+            }
+            TransferError::TransactionNotFound => {
+                error::json_error(StatusCode::NOT_FOUND, self.to_string())
             }
         }
     }

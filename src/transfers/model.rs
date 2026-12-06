@@ -21,6 +21,17 @@ pub struct Transfer {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Reversal {
+    pub transaction_id: i64,
+    pub reverses_id: i64,
+    pub from_account_id: i64,
+    pub to_account_id: i64,
+    pub amount: i64,
+    pub currency: String,
+    pub created_at: DateTime<Utc>,
+}
+
 impl IdempotencyKey {
     pub fn parse(s: &str) -> Result<Self, TransferError> {
         if s.is_empty() || s.chars().count() > 255 {

@@ -343,23 +343,23 @@ pub async fn reverse(
         ));
     }
 
-    let sender = accounts
+    let payer_account = accounts
         .iter()
         .find(|a| a.id == payer.account_id)
-        .ok_or(TransferError::AccountNotFound)?;
+        .ok_or(TransferError::Internal("payer account not does not exist"))?;
 
-    let sender_balance = sqlx::query!(
+    let payer_balance = sqlx::query!(
         r#"
             SELECT COALESCE(SUM(amount), 0)::BIGINT AS "balance!"
             FROM entries
             WHERE account_id = $1
         "#,
-        sender.id
+        payer_account.id
     )
     .fetch_one(&mut *tx)
     .await?;
 
-    if !sender.allow_negative && sender_balance.balance < payee.amount.abs() {
+    if !payer_account.allow_negative && payer_balance.balance < payee.amount.abs() {
         sqlx::query!(
             r#"
                 INSERT INTO rejected_transfers (from_account_id, to_account_id, amount, reason, idempotency_key, kind, reverses_id)
@@ -428,7 +428,7 @@ pub async fn reverse(
         from_account_id: payer.account_id,
         to_account_id: payee.account_id,
         amount: payee.amount.abs(),
-        currency: sender.currency.clone(),
+        currency: payer_account.currency.clone(),
         created_at: transaction.created_at,
     };
 

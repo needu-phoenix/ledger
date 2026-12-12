@@ -1,6 +1,6 @@
 use super::{
     error::AccountError,
-    model::{Account, AccountName, Balance, Currency},
+    model::{Account, AccountName, Balance, Currency, Entry, EntryPage, PageLimit},
 };
 use sqlx::PgPool;
 
@@ -45,5 +45,57 @@ pub async fn balance(pool: &PgPool, id: i64) -> Result<Balance, AccountError> {
         account_id: balance.account_id,
         balance: balance.balance,
         currency: balance.currency,
+    })
+}
+
+pub async fn entries(
+    pool: &PgPool,
+    account_id: i64,
+    before: Option<i64>,
+    limit: PageLimit,
+) -> Result<EntryPage, AccountError> {
+    let exists = sqlx::query_scalar!(
+        r#"
+            SELECT EXISTS(
+                SELECT 1 FROM entries 
+                WHERE account_id = $1
+            ) AS "exists!"
+        "#,
+        account_id
+    )
+    .fetch_one(pool)
+    .await?;
+
+    let mut next_before: Option<i64> = None;
+
+    if !exists {
+        return Err(AccountError::NotFound);
+    }
+
+    let mut entries = sqlx::query_as!(
+        Entry,
+        r#"
+            SELECT id, transaction_id, amount, created_at
+            FROM entries
+            WHERE account_id = $1
+            AND ($2::BIGINT IS NULL OR id < $2)
+            ORDER BY id DESC
+            LIMIT $3
+        "#,
+        account_id,
+        before,
+        limit.value() + 1
+    )
+    .fetch_all(pool)
+    .await?;
+
+    if entries.len() > limit.value() as usize {
+        entries.truncate(limit.value() as usize);
+        next_before = entries.last().map(|e| e.id);
+    }
+
+    Ok(EntryPage {
+        entries,
+        next_before,
     })
 }

@@ -2,13 +2,13 @@ use crate::{
     accounts::{
         db,
         error::AccountError,
-        model::{Account, AccountName, Balance, Currency},
+        model::{Account, AccountName, Balance, Currency, EntryPage, PageLimit},
     },
     app::AppState,
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use serde::Deserialize;
@@ -18,6 +18,13 @@ use serde::Deserialize;
 pub struct CreateAccountRequest {
     pub name: String,
     pub currency: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntriesQuery {
+    before: Option<i64>,
+    limit: Option<i64>,
 }
 
 pub async fn create_account(
@@ -42,4 +49,16 @@ pub async fn get_balance(
     let balance = db::balance(&s.pool, id).await?;
 
     Ok((StatusCode::OK, Json(balance)))
+}
+
+pub async fn get_entries(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(q): Query<EntriesQuery>,
+) -> Result<(StatusCode, Json<EntryPage>), AccountError> {
+    let limit = PageLimit::parse(q.limit)?;
+
+    let entry_page = db::entries(&state.pool, id, q.before, limit).await?;
+
+    Ok((StatusCode::OK, Json(entry_page)))
 }

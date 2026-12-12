@@ -1,4 +1,4 @@
-use super::model::{MAX_NAME_LEN, SUPPORTED_CURRENCIES};
+use super::model::{MAX_NAME_LEN, MAX_PAGE_LIMIT, SUPPORTED_CURRENCIES};
 use crate::error;
 use axum::{
     http::StatusCode,
@@ -26,6 +26,9 @@ pub enum AccountError {
 
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
+
+    #[error("limit must be between 1 and {MAX_PAGE_LIMIT}")]
+    InvalidLimit,
 }
 
 impl IntoResponse for AccountError {
@@ -33,6 +36,7 @@ impl IntoResponse for AccountError {
         match self {
             AccountError::EmptyName
             | AccountError::InvalidCurrency(_)
+            | AccountError::InvalidLimit
             | AccountError::NameTooLong
             | AccountError::UnsupportedCurrency(_) => {
                 error::json_error(StatusCode::BAD_REQUEST, self.to_string())

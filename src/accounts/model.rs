@@ -4,6 +4,8 @@ use serde::Serialize;
 
 pub const MAX_NAME_LEN: usize = 100;
 pub const SUPPORTED_CURRENCIES: [&str; 5] = ["GBP", "USD", "EUR", "NGN", "CAD"];
+pub const DEFAULT_PAGE_LIMIT: i64 = 50;
+pub const MAX_PAGE_LIMIT: i64 = 100;
 
 #[derive(Serialize, Debug)]
 pub struct Account {
@@ -21,8 +23,38 @@ pub struct Balance {
     pub currency: String,
 }
 
+#[derive(Serialize)]
+pub struct Entry {
+    pub id: i64,
+    pub transaction_id: i64,
+    pub amount: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct EntryPage {
+    pub entries: Vec<Entry>,
+    pub next_before: Option<i64>,
+}
+
+pub struct PageLimit(i64);
+
 pub struct AccountName(String);
 pub struct Currency(String);
+
+impl PageLimit {
+    pub fn parse(limit: Option<i64>) -> Result<Self, AccountError> {
+        match limit {
+            None => Ok(PageLimit(DEFAULT_PAGE_LIMIT)),
+            Some(n) if (1..=MAX_PAGE_LIMIT).contains(&n) => Ok(PageLimit(n)),
+            Some(_) => Err(AccountError::InvalidLimit),
+        }
+    }
+
+    pub fn value(&self) -> i64 {
+        self.0
+    }
+}
 
 impl AccountName {
     pub fn parse(s: &str) -> Result<Self, AccountError> {

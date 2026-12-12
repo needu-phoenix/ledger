@@ -160,4 +160,23 @@ mod tests {
             Err(AccountError::NameTooLong)
         ));
     }
+
+    #[test]
+    fn page_limit_bounds() {
+        assert_eq!(PageLimit::parse(None).unwrap().value(), 50);
+        assert_eq!(PageLimit::parse(Some(1)).unwrap().value(), 1);
+        assert_eq!(PageLimit::parse(Some(100)).unwrap().value(), 100);
+        assert!(matches!(
+            PageLimit::parse(Some(-1)),
+            Err(AccountError::InvalidLimit)
+        ));
+        assert!(matches!(
+            PageLimit::parse(Some(0)),
+            Err(AccountError::InvalidLimit)
+        ));
+        assert!(matches!(
+            PageLimit::parse(Some(101)),
+            Err(AccountError::InvalidLimit)
+        ))
+    }
 }

@@ -1,0 +1,75 @@
+# =================== Entry history ==============================
+# Run the setup requests top to bottom once, then the paging requests in order.
+
+@base = http://127.0.0.1:8080
+
+### Setup: create Ann
+# @name ann
+POST {{base}}/accounts
+Content-Type: application/json
+
+{"name": "Ann"}
+
+### Setup: create Ben
+# @name ben
+POST {{base}}/accounts
+Content-Type: application/json
+
+{"name": "Ben"}
+
+### Setup: create Cara (never transacts)
+# @name cara
+POST {{base}}/accounts
+Content-Type: application/json
+
+{"name": "Cara"}
+
+### Setup: fund Ann from GBP settlement (id 1)
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": 1, "to_account_id": {{ann.response.body.id}}, "amount": 10000, "idempotency_key": "{{$guid}}"}
+
+### Setup: Ann pays Ben 1000 (send this 4 times: each send is a new key, so a new transfer)
+POST {{base}}/transfers
+Content-Type: application/json
+
+{"from_account_id": {{ann.response.body.id}}, "to_account_id": {{ben.response.body.id}}, "amount": 1000, "idempotency_key": "{{$guid}}"}
+
+### Full history, default limit (50): Ann's 5 entries, newest first, next_before null
+GET {{base}}/accounts/{{ann.response.body.id}}/entries
+
+### Page 1, limit 2: the 2 newest, next_before = the id of the 2nd
+# @name page1
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=2
+
+### Page 2: the next 2 older ones, using page 1's cursor
+# @name page2
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=2&before={{page1.response.body.next_before}}
+
+### Page 3: the last entry (the deposit, +10000), next_before null
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=2&before={{page2.response.body.next_before}}
+
+### Account with no entries (Cara): 200, empty list, next_before null. Not a 404
+GET {{base}}/accounts/{{cara.response.body.id}}/entries
+
+### Unknown account: 404 account not found
+GET {{base}}/accounts/999999/entries
+
+### limit=0: 400 limit must be between 1 and 100
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=0
+
+### limit=101: 400
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=101
+
+### limit=100: the boundary, accepted
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=100
+
+### limit=abc: 400 from Axum's Query extractor, before our code runs
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?limit=abc
+
+### Typo in a parameter (befor): 400, because of deny_unknown_fields
+GET {{base}}/accounts/{{ann.response.body.id}}/entries?befor=10
+
+### Account id isn't a number: 400 from the Path extractor
+GET {{base}}/accounts/abc/entries

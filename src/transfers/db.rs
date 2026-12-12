@@ -346,7 +346,7 @@ pub async fn reverse(
     let payer_account = accounts
         .iter()
         .find(|a| a.id == payer.account_id)
-        .ok_or(TransferError::Internal("payer account not does not exist"))?;
+        .ok_or(TransferError::Internal("payer account does not exist"))?;
 
     let payer_balance = sqlx::query!(
         r#"

@@ -57,16 +57,14 @@ pub async fn entries(
     let exists = sqlx::query_scalar!(
         r#"
             SELECT EXISTS(
-                SELECT 1 FROM entries 
-                WHERE account_id = $1
+                SELECT 1 FROM accounts 
+                WHERE id = $1
             ) AS "exists!"
         "#,
         account_id
     )
     .fetch_one(pool)
     .await?;
-
-    let mut next_before: Option<i64> = None;
 
     if !exists {
         return Err(AccountError::NotFound);
@@ -89,10 +87,13 @@ pub async fn entries(
     .fetch_all(pool)
     .await?;
 
-    if entries.len() > limit.value() as usize {
+    let page_size = limit.value() as usize;
+    let next_before = if entries.len() > page_size {
         entries.truncate(limit.value() as usize);
-        next_before = entries.last().map(|e| e.id);
-    }
+        entries.last().map(|e| e.id)
+    } else {
+        None
+    };
 
     Ok(EntryPage {
         entries,

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE idempotency_keys\n                SET hits = hits + 1\n                WHERE key = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcd091534029de72f9e16cf17be60e05ee80324b21d7273188f41e35cd6b9ed4"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS(\n                SELECT 1 FROM transactions \n                WHERE reverses_id = $1\n            ) AS \"reversed!\"   \n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reversed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1a11a1a36af3a4c761e4893b081fbe4311e9508e75f52b330148dbef7f8ddd32"
+}

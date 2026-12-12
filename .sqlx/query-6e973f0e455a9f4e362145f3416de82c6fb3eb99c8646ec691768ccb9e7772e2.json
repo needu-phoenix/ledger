@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE idempotency_keys\n                SET response_status = 422, response_body = $2\n                WHERE key = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e973f0e455a9f4e362145f3416de82c6fb3eb99c8646ec691768ccb9e7772e2"
+}

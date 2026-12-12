@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO rejected_transfers (from_account_id, to_account_id, amount, reason, idempotency_key, kind, reverses_id)\n                VALUES ($1, $2, $3, 'insufficient_funds', $4, 'reversal', $5)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52fe8f8ff271e620c5fac3899c482f3e4d9f94bb188f57f2c8fad317fd30ec3d"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO entries (transaction_id, account_id, amount)\n            VALUES\n                ($1, $2, $3),\n                ($1, $4, $5)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84f33dea5c7442259bd145774b3555d4ac5ccb90882ff21b478b8c9961026640"
+}

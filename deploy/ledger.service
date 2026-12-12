@@ -1,0 +1,21 @@
+[Unit]
+Description=Ledger service
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+User=ledger
+Group=ledger
+EnvironmentFile=/etc/ledger/ledger.env
+ExecStart=/usr/local/bin/ledger
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

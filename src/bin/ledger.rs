@@ -9,6 +9,8 @@ use tracing::info;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
+let   _ci_test   =    1 ;
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
